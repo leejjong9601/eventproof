@@ -1,0 +1,69 @@
+name: EventProof
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  test:
+    name: 단위 + E2E 테스트
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npx --yes playwright@1.49.0 install --with-deps chromium
+      - run: npm test
+
+  gate-demo:
+    name: CI 게이트 셀프 테스트 (demo-shop)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: demo-shop 서버 기동
+        run: |
+          node demo-shop/server.js &
+          for i in $(seq 1 50); do
+            curl -sf http://127.0.0.1:4173/ > /dev/null && exit 0
+            sleep 0.2
+          done
+          echo "demo-shop 기동 실패" && exit 1
+
+      # 버그 5종이 심긴 설정: 게이트가 exit 1로 막아야 한다
+      - name: 버그 있는 demo-shop은 차단돼야 함
+        id: buggy
+        continue-on-error: true
+        uses: ./
+        with:
+          config: examples/demo-shop.eventproof.yaml
+          comment: 'false'
+          artifact-name: eventproof-report-buggy
+
+      - name: 차단 확인 (exit 1)
+        run: |
+          code="${{ steps.buggy.outputs.exit-code }}"
+          echo "buggy exit-code=$code"
+          [ "$code" = "1" ] || { echo "::error::버그 5종인데 exit 1이 아님"; exit 1; }
+
+      # 버그를 끈 설정: 통과 + PR이면 sticky 코멘트 갱신
+      - name: 버그 없는 demo-shop은 통과해야 함
+        id: clean
+        uses: ./
+        with:
+          config: examples/demo-shop-clean.eventproof.yaml
+          artifact-name: eventproof-report-clean
+
+      - name: 통과 확인 (exit 0)
+        run: |
+          code="${{ steps.clean.outputs.exit-code }}"
+          echo "clean exit-code=$code"
+          [ "$code" = "0" ] || { echo "::error::버그 없는데 exit 0이 아님"; exit 1; }

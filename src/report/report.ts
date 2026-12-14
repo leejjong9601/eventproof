@@ -9,6 +9,8 @@ export interface ReportData {
   startedAt: number;
   durationMs: number;
   exitCode: number;
+  /** baseline 적용 시 숨긴 기존 결함/고쳐진 결함 수 */
+  baseline?: { known: number; resolved: number };
 }
 
 const ICON = { error: '❌', warning: '⚠️', info: 'ℹ️' } as const;
@@ -54,6 +56,7 @@ export function renderJson(d: ReportData): string {
         info: d.findings.filter((f) => f.severity === 'info').length,
       },
       coverage: d.coverage,
+      baseline: d.baseline ?? null,
     },
     scenarios: d.runs.map((r) => ({
       id: r.id, durationMs: r.endedAt - r.startedAt, infraError: r.infraError ?? null,

@@ -15,7 +15,7 @@ npm install
 npx playwright install chromium   # 또는 EVENTPROOF_CHROMIUM=/path/to/chrome
 npm run demo:serve                # 터미널 1: demo-shop (127.0.0.1:4173)
 npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 리포트
-npm test                          # 단위 + E2E 24개
+npm test                          # 단위 + E2E 33개
 ```
 
 자기 프로젝트에 붙일 때는 `.eventproof.yaml` 하나를 쓰면 됩니다. 형식은 [examples/demo-shop.eventproof.yaml](examples/demo-shop.eventproof.yaml) 참고.
@@ -59,6 +59,49 @@ exit 1
 
 버그를 끄면(`?bugs=` 없이) 결함 0건, exit 0이 되는 회귀 테스트가 함께 있습니다.
 
+## CI에 붙이기 (Phase 3)
+
+PR이 열릴 때마다 택소노미와 실제 패킷을 대조하고, **신규 결함이 있으면 머지를 막고** PR에 sticky 코멘트(하나를 계속 갱신)를 남깁니다.
+
+```yaml
+# .github/workflows/eventproof.yml
+name: EventProof
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  eventproof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # 대상 앱을 띄우는 단계는 프로젝트마다 다릅니다 (예: npm run build && npm start &)
+      - uses: paul9172-star/eventproof@v0
+        with:
+          config: .eventproof.yaml
+          base-url: http://127.0.0.1:3000   # YAML의 base_url 덮어쓰기 (프리뷰 URL 등)
+          # baseline: auto                  # 기본값. eventproof-baseline.json이 있으면 기존 결함 숨김
+          # fail-on: error                  # 비우면 YAML policy 사용
+          # comment: 'true'                 # PR sticky 코멘트 (기본 켜짐)
+```
+
+동작 방식:
+
+- **기준선(baseline)**: 기존 결함까지 매 PR에서 나열하면 아무도 안 봅니다. 한 번 기록해 두면 신규 결함만 표시·판정합니다.
+  ```bash
+  eventproof run --config .eventproof.yaml --baseline eventproof-baseline.json --update-baseline
+  git add eventproof-baseline.json   # 저장소에 커밋해 두면 Action이 자동으로 읽습니다
+  ```
+- **PR 코멘트**: `<!-- eventproof-report -->` 마커 코멘트 하나를 갱신합니다. 표는 5행까지, 나머지는 접고, 원본 패킷은 `<details>`에 넣습니다. 통과하면 같은 코멘트가 ✅로 바뀝니다.
+- **포크 PR**: 토큰이 없거나 쓰기 권한이 거부되면 코멘트만 스킵하고 실행 자체는 실패로 만들지 않습니다.
+- **아티팩트**: HTML 리포트·JSON·스크린샷이 `eventproof-report` 아티팩트로 올라갑니다 (`artifact-name` 입력으로 변경/끄기).
+- **exit code**가 그대로 체크 결과가 됩니다: 1 데이터 결함(차단) · 2 설정 오류 · 3 인프라/UI 차단. 앱이 죽은 날 데이터 결함으로 오보하지 않도록 분리돼 있습니다.
+- 출력: `exit-code`, `report-path`.
+
+로컬에서도 같은 옵션을 쓸 수 있습니다: `eventproof run --baseline auto --pr-comment` (토큰·PR 번호는 `GITHUB_TOKEN`·`GITHUB_REPOSITORY`·이벤트 파일에서 읽음).
+
+이 저장소 자체의 셀프 테스트 워크플로([.github/workflows/eventproof.yml](.github/workflows/eventproof.yml))는 demo-shop 버그 5종 설정이 exit 1로 막히는지, 버그를 끈 설정이 exit 0으로 통과하는지를 검증합니다.
+
 ## 판정 코드
 
 | 코드 | 이름 | 의미 |
@@ -77,7 +120,7 @@ exit code: `0` 통과 · `1` 데이터 결함 · `2` 설정 오류 · `3` 인프
 
 원 명세(상세 기획·개발서 v1.0)는 B1(버튼 가려짐)을 `E100 MISSING` + 스크린샷으로 처리했습니다. 구현에서는 이를 **`E010 CLICK_BLOCKED` 별도 실행/UI 차단 오류로 분리**했습니다. 쿠키 배너에 가려 버튼이 안 눌렸는데 "purchase 이벤트 누락"이라고 뜨면 개발자가 트래킹 코드만 뒤지며 헛고생하기 때문입니다. E010이 발생한 시나리오에서는 같은 원인의 E100을 중복 보고하지 않고, 리포트에 "다른 요소에 가려 클릭 불가 + 가린 요소 + 스크린샷"을 찍으며, 데이터 결함이 없을 때 exit code는 1이 아닌 3입니다.
 
-MVP 범위도 명세 Phase 1+2로 한정했습니다: core 판정 엔진 + 어댑터 4종 + 헤드리스 캡처 + demo-shop 5종 검출 + HTML 리포트 + CLI 표. `record`/`doctor`/`explain` 명령, 모드 B(Playwright fixture), GitHub Action/PR 코멘트는 제외했습니다.
+처음에는 명세 Phase 1+2로 한정했고(core 판정 엔진 + 어댑터 4종 + 헤드리스 캡처 + demo-shop 5종 검출 + HTML 리포트 + CLI 표), 이후 Phase 3(CI 연결: GitHub Action, sticky PR 코멘트, 기준선 diff)를 추가했습니다. `record`/`doctor`/`explain` 명령과 모드 B(Playwright fixture)는 여전히 제외 상태입니다.
 
 ## 구조
 
@@ -88,6 +131,8 @@ src/core/      types · spec(YAML→Spec) · judge(판정 엔진, 순수 함수)
 src/adapters/  ga4 · amplitude · mixpanel · custom (+공통 decode 유틸)
 src/runner/    Playwright 캡처: M1 route 인터셉트 + M2 sendBeacon/fetch 후킹, 클릭 가려짐 검사
 src/report/    CLI 표 · 단일 HTML(외부 요청 0, 스크린샷 내장) · JSON
+src/ci/        기준선 diff · sticky PR 코멘트 마크다운 · GitHub API upsert (순수 함수 + 테스트)
+action.yml     composite GitHub Action (uses: paul9172-star/eventproof@v0)
 src/cli.ts     run / adapters
 demo-shop/     버그 5종을 쿼리 플래그(?bugs=1,2,3)로 켜고 끄는 정적 쇼핑몰
 examples/      demo-shop용 택소노미 YAML
@@ -100,6 +145,7 @@ test/          어댑터 디코딩 · 판정 엔진 · demo-shop E2E
 
 ## 한계 (정직하게)
 
+- **실제 GitHub PR 실행 미검증**: Phase 3(Action·PR 코멘트·기준선)는 순수 함수 단위 테스트와 로컬 CLI 스모크(baseline 생성→재실행 exit 0, 토큰 없을 때 코멘트 스킵)로 검증했습니다. 실제 GitHub Actions 러너에서 PR을 열어 코멘트가 달리고 체크가 막히는 것까지는 아직 돌려보지 않았습니다. npm 배포도 준비만 됐고(`npm pack` 확인) 실제 publish는 하지 않았습니다.
 - **실 SDK 픽스처 미검증**: 어댑터 테스트 픽스처는 명세의 wire 형식 설명을 바탕으로 손으로 만든 것입니다. 실제 gtag.js/Amplitude/Mixpanel SDK가 보내는 패킷을 캡처한 골든 픽스처로 검증하지 않았으므로, SDK 버전에 따라 필드·형식이 다르면 디코딩이 깨질 수 있습니다. 그 경우 조용히 버리지 않고 `I900`으로 남기고 MISSING 판정에 "신뢰할 수 없음"을 표시합니다.
 - **시나리오 커버리지가 곧 검사 커버리지**: 지나가지 않은 경로는 검사하지 않습니다.
 - **GA4 커스텀 디멘션 미등록은 감지 불가**: 패킷이 완벽해도 등록 안 된 파라미터는 리포트에 안 나옵니다. 브라우저 밖 문제입니다.

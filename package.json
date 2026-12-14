@@ -10,9 +10,10 @@
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/adapters.test.js dist-test/test/judge.test.js dist-test/test/e2e.test.js",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/adapters.test.js dist-test/test/judge.test.js dist-test/test/ci.test.js dist-test/test/e2e.test.js",
     "demo": "npm run build && node dist/cli.js run --config examples/demo-shop.eventproof.yaml --reporter cli,html,json --out eventproof-report.html --json-out eventproof-result.json",
-    "demo:serve": "node demo-shop/server.js"
+    "demo:serve": "node demo-shop/server.js",
+    "prepublishOnly": "npm run build"
   },
   "dependencies": {
     "playwright-core": "^1.49.0",
@@ -24,5 +25,36 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "action.yml",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/paul9172-star/eventproof.git"
+  },
+  "homepage": "https://github.com/paul9172-star/eventproof#readme",
+  "bugs": {
+    "url": "https://github.com/paul9172-star/eventproof/issues"
+  },
+  "keywords": [
+    "analytics",
+    "tracking",
+    "qa",
+    "ci",
+    "github-action",
+    "ga4",
+    "amplitude",
+    "mixpanel",
+    "playwright",
+    "taxonomy"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

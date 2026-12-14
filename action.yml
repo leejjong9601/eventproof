@@ -1,0 +1,124 @@
+name: EventProof
+description: 택소노미 YAML과 실제 브라우저 클릭 패킷을 대조해 계측 결함을 PR 단계에서 차단합니다
+author: paul9172-star
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  config:
+    description: 택소노미 YAML 경로
+    required: false
+    default: .eventproof.yaml
+  base-url:
+    description: YAML의 base_url을 덮어쓸 대상 URL (프리뷰 배포 URL 등)
+    required: false
+    default: ''
+  fail-on:
+    description: '실패 기준: error | warning | never (비우면 YAML policy 사용)'
+    required: false
+    default: ''
+  baseline:
+    description: '기준선 파일 경로 또는 auto (eventproof-baseline.json). 기존 결함은 숨기고 신규만 판정'
+    required: false
+    default: auto
+  comment:
+    description: PR에 sticky 코멘트를 남길지 (포크 PR 등 토큰이 없으면 자동 스킵, 실패하지 않음)
+    required: false
+    default: 'true'
+  github-token:
+    description: PR 코멘트용 토큰
+    required: false
+    default: ${{ github.token }}
+  artifact-name:
+    description: HTML/JSON 리포트 아티팩트 이름 (비우면 업로드하지 않음)
+    required: false
+    default: eventproof-report
+  working-directory:
+    description: config 경로의 기준 디렉터리
+    required: false
+    default: .
+  node-version:
+    description: Node 버전
+    required: false
+    default: '20'
+  install-browser:
+    description: Chromium 설치 여부 (이미 설치된 러너면 false)
+    required: false
+    default: 'true'
+
+outputs:
+  exit-code:
+    description: 'EventProof exit code (0 통과 · 1 데이터 결함 · 2 설정 오류 · 3 인프라/UI 차단)'
+    value: ${{ steps.run.outputs.exit-code }}
+  report-path:
+    description: 생성된 HTML 리포트 경로
+    value: ${{ steps.run.outputs.report-path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Node 설치
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: EventProof 의존성 설치·빌드
+      shell: bash
+      run: |
+        cd "$GITHUB_ACTION_PATH"
+        npm ci --ignore-scripts
+        npm run build
+
+    - name: Chromium 설치
+      if: inputs.install-browser == 'true'
+      shell: bash
+      run: npx --yes playwright@1.49.0 install --with-deps chromium
+
+    - name: EventProof 실행
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        EP_CONFIG: ${{ inputs.config }}
+        EP_BASE_URL: ${{ inputs.base-url }}
+        EP_FAIL_ON: ${{ inputs.fail-on }}
+        EP_BASELINE: ${{ inputs.baseline }}
+        EP_COMMENT: ${{ inputs.comment }}
+      run: |
+        args=(run --config "$EP_CONFIG" --reporter cli,html,json
+              --out eventproof-report.html --json-out eventproof-result.json)
+        [ -n "$EP_BASE_URL" ] && args+=(--base-url "$EP_BASE_URL")
+        [ -n "$EP_FAIL_ON" ] && args+=(--fail-on "$EP_FAIL_ON")
+        [ -n "$EP_BASELINE" ] && args+=(--baseline "$EP_BASELINE")
+        if [ "$EP_COMMENT" = "true" ] && [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+          args+=(--pr-comment)
+        fi
+        set +e
+        node "$GITHUB_ACTION_PATH/dist/cli.js" "${args[@]}"
+        code=$?
+        set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "report-path=${{ inputs.working-directory }}/eventproof-report.html" >> "$GITHUB_OUTPUT"
+
+    - name: HTML 리포트 아티팩트 업로드
+      if: always() && inputs.artifact-name != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          ${{ inputs.working-directory }}/eventproof-report.html
+          ${{ inputs.working-directory }}/eventproof-result.json
+          ${{ inputs.working-directory }}/eventproof-artifacts/
+        if-no-files-found: ignore
+
+    - name: 판정 결과로 종료
+      shell: bash
+      run: |
+        code="${{ steps.run.outputs.exit-code }}"
+        if [ "$code" != "0" ]; then
+          echo "::error::EventProof exit $code (1 데이터 결함 · 2 설정 오류 · 3 인프라/UI 차단)"
+          exit "$code"
+        fi
+        echo "EventProof 통과"

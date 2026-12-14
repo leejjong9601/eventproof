@@ -1,0 +1,39 @@
+# demo-shop 버그를 끈 상태 — CI 셀프 테스트에서 "통과" 경로 확인용
+version: 1
+base_url: "http://127.0.0.1:4173"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+
+policy:
+  fail_on: error
+  undocumented: warn
+
+scenarios:
+  - id: checkout-clean
+    path: "/checkout"
+    steps:
+      - { action: click, selector: "[data-testid=pay-button]" }
+      - { action: wait_for, selector: "[data-testid=done]" }
+    expect_events: [purchase]
+  - id: cart-clean
+    path: "/cart"
+    steps:
+      - { action: wait_for, selector: "[data-testid=cart-list]" }
+    expect_events: [cart_view]
+
+events:
+  purchase:
+    severity: error
+    max_fires: 1
+    min_fires: 1
+    required:
+      transaction_id: { type: string, non_empty: true }
+      value:          { type: number, min: 0 }
+      currency:       { type: string, enum: [KRW, USD] }
+      items:          { type: array, min_items: 1 }
+  cart_view:
+    severity: warning
+    max_fires: 1
+    min_fires: 1
+    required:
+      items: { type: array, min_items: 0 }

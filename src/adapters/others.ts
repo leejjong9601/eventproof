@@ -34,13 +34,20 @@ export const amplitudeAdapter: Adapter = {
   decodeError(req) { return parseJson(req) ? null : 'Amplitude 본문 JSON 파싱 실패'; },
 };
 
-/* ---------------- Mixpanel ---------------- */
+/* ---------------- Mixpanel ----------------
+ * 실 SDK(mixpanel-browser 2.87.0, 2026-12-14 캡처) 기준:
+ * - 엔드포인트는 api-js.mixpanel.com/track/ (trailing slash 포함)
+ * - 본문은 form data=<URL인코딩된 JSON> 이 기본형이다 (base64 아님).
+ *   구형/타 클라이언트의 data=base64, JSON body, query data= 도 함께 받는다.
+ * - identify()는 /track 으로 $identify 이벤트를, people.set은 /engage/ 로 보낸다.
+ *   $identify 등 $-예약 이벤트는 Amplitude $identify와 마찬가지로 판정에서 제외한다.
+ */
 const MP_HOSTS = ['api.mixpanel.com', 'api-eu.mixpanel.com', 'api-in.mixpanel.com', 'api-js.mixpanel.com'];
 export const mixpanelAdapter: Adapter = {
   id: 'mixpanel',
   matches(req) {
     const { host, path } = hostPath(req);
-    return (MP_HOSTS.includes(host) || isLocal(host)) && path.endsWith('/track');
+    return (MP_HOSTS.includes(host) || isLocal(host)) && /\/track\/?$/.test(path);
   },
   decode(req) {
     const payload = mixpanelPayload(req);
@@ -48,19 +55,27 @@ export const mixpanelAdapter: Adapter = {
     const arr = Array.isArray(payload.data) ? payload.data : [payload.data];
     const out: DecodedEvent[] = [];
     for (const e of arr) {
-      if (!e?.event) continue;
+      if (!e?.event || String(e.event).startsWith('$')) continue; // $identify 등 예약 이벤트 무시
       const properties: Record<string, unknown> = {};
       const meta: Record<string, unknown> = { transport: payload.transport };
       for (const [k, v] of Object.entries(e.properties ?? {})) {
-        if (k.startsWith('$') || k === 'token' || k === 'distinct_id' || k === 'time') meta[k] = v;
+        if (k.startsWith('$') || k.startsWith('mp_') || k === 'token' || k === 'distinct_id' || k === 'time') meta[k] = v;
         else properties[k] = v;
       }
       out.push({ name: e.event, properties, meta, fidelity: 'wire' });
     }
     return out;
   },
-  decodeError(req) { return mixpanelPayload(req) ? null : 'Mixpanel 페이로드 디코딩 실패(json/form data=base64/query data= 모두 실패)'; },
+  decodeError(req) { return mixpanelPayload(req) ? null : 'Mixpanel 페이로드 디코딩 실패(json/form data=/query data= 모두 실패)'; },
 };
+
+function parseDataParam(data: string | null): { data: any; kind: 'json' | 'base64' } | null {
+  if (!data) return null;
+  try { return { data: JSON.parse(data), kind: 'json' }; } catch { /* base64 시도 */ }
+  const decoded = tryDecodeBase64(data);
+  if (decoded) { try { return { data: JSON.parse(decoded), kind: 'base64' }; } catch { /* */ } }
+  return null;
+}
 
 function mixpanelPayload(req: CapturedRequest): { data: any; transport: string } | null {
   const text = bodyText(req.body, req.headers).trim();
@@ -68,17 +83,15 @@ function mixpanelPayload(req: CapturedRequest): { data: any; transport: string }
   if (text.startsWith('[') || text.startsWith('{')) {
     try { return { data: JSON.parse(text), transport: 'json' }; } catch { /* fallthrough */ }
   }
-  // ② form-encoded data=base64
+  // ② form-encoded data=<JSON|base64> (현행 SDK 기본형은 JSON)
   if (text.includes('data=')) {
-    const data = new URLSearchParams(text).get('data');
-    const decoded = data ? tryDecodeBase64(data) : null;
-    if (decoded) { try { return { data: JSON.parse(decoded), transport: 'form-base64' }; } catch { /* */ } }
+    const parsed = parseDataParam(new URLSearchParams(text).get('data'));
+    if (parsed) return { data: parsed.data, transport: `form-${parsed.kind}` };
   }
-  // ③ query data=base64
+  // ③ query data=<JSON|base64>
   try {
-    const data = new URL(req.url).searchParams.get('data');
-    const decoded = data ? tryDecodeBase64(data) : null;
-    if (decoded) return { data: JSON.parse(decoded), transport: 'query-base64' };
+    const parsed = parseDataParam(new URL(req.url).searchParams.get('data'));
+    if (parsed) return { data: parsed.data, transport: `query-${parsed.kind}` };
   } catch { /* */ }
   return null;
 }

@@ -1,0 +1,122 @@
+{
+  "description": "실제 공식 SDK가 발사한 패킷 캡처 픽스처. 로컬 테스트 페이지에서 가짜 측정 ID/토큰으로 이벤트를 발사하고, 모든 외부 요청을 Playwright route 인터셉트로 차단(fulfill)해 벤더 서버 전송 0건으로 원본 패킷만 기록했다. 헤더는 제거했고 로컬 서버 포트만 정규화했으며, 그 외 URL·본문은 verbatim이다. 재캡처: tools/capture-sdk-fixtures.mjs",
+  "capturedAt": "2026-12-14",
+  "sdks": {
+    "ga4": {
+      "sdk": "gtag.js (Google Tag, googletagmanager.com/gtag/js?id=G-FAKE000000 에서 받아 로컬 서빙)",
+      "version": "버전 번호 미공개 (gtm=45je6c91za204xf4 컨테이너, 캡처일 기준 최신)",
+      "fakeId": "G-FAKE000000",
+      "scenarios": [
+        {
+          "id": "purchase-and-batch",
+          "note": "config(send_page_view:false) 후 purchase 단건(쿼리) + cart_view·price_check 배치(본문 2줄)",
+          "requests": [
+            {
+              "url": "https://www.google-analytics.com/g/collect?v=2&tid=G-FAKE000000&gtm=45je6c91za204xf4&_p=1797242432167&gcd=13l3l3l3l1l1&npa=0&dma=0&cid=819223304.1797242434&frm=0&pscdl=noapi&rcb=6&sr=1280x720&uaa=x86&uab=64&uafvl=Chromium%3B160.0.8195.19%7CHeadlessChrome%3B160.0.8195.19%7CNot)A%253BBrand%3B99.0.0.0&uam=&uamb=0&uap=Linux&uapv=&uaw=0&ul=en-us&_s=1&tag_exp=115616985~115938466~115938469~119404697~120385423~124706729~124706737&cu=KRW&sid=1797242433&sct=1&seg=0&dl=http%3A%2F%2F127.0.0.1%2Fga4.html&dt=ga4%20capture&en=purchase&_fv=1&_nsi=1&_ss=1&_ee=1&pr1=idsku_9~nmShoes~pr12000~qt2~brAcme~cafootwear&ep.transaction_id=T-FAKE-1&epn.value=24000&tfd=1723",
+              "method": "POST",
+              "body": null
+            },
+            {
+              "url": "https://www.google-analytics.com/g/collect?v=2&tid=G-FAKE000000&gtm=45je6c91za204xf4&_p=1797242432167&gcd=13l3l3l3l1l1&npa=0&dma=0&_eu=AAAAAAQ&cid=819223304.1797242434&frm=0&pscdl=noapi&rcb=6&sr=1280x720&uaa=x86&uab=64&uafvl=Chromium%3B160.0.8195.19%7CHeadlessChrome%3B160.0.8195.19%7CNot)A%253BBrand%3B99.0.0.0&uam=&uamb=0&uap=Linux&uapv=&uaw=0&ul=en-us&tag_exp=115616985~115938466~115938469~119404697~120385423~124706729~124706737&sid=1797242433&sct=1&seg=0&dl=http%3A%2F%2F127.0.0.1%2Fga4.html&dt=ga4%20capture&_s=2&tfd=6731",
+              "method": "POST",
+              "body": "en=cart_view&_ee=1&epn.item_count=1&ep.method=button&_et=8\r\nen=price_check&_ee=1&ep.value=24%2C000%EC%9B%90&_et=2"
+            }
+          ]
+        },
+        {
+          "id": "page-view-and-signup",
+          "note": "config 기본값 page_view + sign_up",
+          "requests": [
+            {
+              "url": "https://www.google-analytics.com/g/collect?v=2&tid=G-FAKE000000&gtm=45je6c91z8d_G-FAKE000000za20cxf4&_p=1797242445914&gcd=13l3l3l3l1l1&npa=0&dma=0&cid=1720743533.1797242446&frm=0&pscdl=noapi&rcb=13&sr=1280x720&uaa=x86&uab=64&uafvl=Chromium%3B160.0.8195.19%7CHeadlessChrome%3B160.0.8195.19%7CNot)A%253BBrand%3B99.0.0.0&uam=&uamb=0&uap=Linux&uapv=&uaw=0&ul=en-us&_s=1&tag_exp=115938466~115938468~120385422~124706729~124706737&sid=1797242445&sct=1&seg=0&dl=http%3A%2F%2F127.0.0.1%2Fga4-pageview.html&dt=ga4%20pageview%20capture&en=page_view&_fv=1&_nsi=1&_ss=1&_ee=1&tfd=126",
+              "method": "POST",
+              "body": null
+            },
+            {
+              "url": "https://www.google-analytics.com/g/collect?v=2&tid=G-FAKE000000&gtm=45je6c91za204xf4&_p=1797242445914&gcd=13l3l3l3l1l1&npa=0&dma=0&_eu=AAAAAAQ&cid=1720743533.1797242446&frm=0&pscdl=noapi&rcb=13&sr=1280x720&uaa=x86&uab=64&uafvl=Chromium%3B160.0.8195.19%7CHeadlessChrome%3B160.0.8195.19%7CNot)A%253BBrand%3B99.0.0.0&uam=&uamb=0&uap=Linux&uapv=&uaw=0&ul=en-us&_s=2&tag_exp=115938466~115938468~120385422~124706729~124706737&sid=1797242445&sct=1&seg=0&dl=http%3A%2F%2F127.0.0.1%2Fga4-pageview.html&dt=ga4%20pageview%20capture&en=sign_up&_ee=1&ep.method=email&_et=1517&tfd=6644",
+              "method": "POST",
+              "body": null
+            }
+          ]
+        }
+      ]
+    },
+    "amplitude": {
+      "sdk": "@amplitude/analytics-browser (npm, amplitude-min.umd.js)",
+      "version": "2.55.0",
+      "fakeId": "FAKE_API_KEY_EVENTPROOF_0000000000",
+      "scenarios": [
+        {
+          "id": "identify-purchase-cart-batched",
+          "note": "identify + Purchase Completed + Cart Viewed가 기본 배치로 /2/httpapi 1건에 묶임. 원격 설정 GET(sr-client-cfg)은 어댑터 비매칭 확인용으로 포함",
+          "requests": [
+            {
+              "url": "https://sr-client-cfg.amplitude.com/config/FAKE_API_KEY_EVENTPROOF_0000000000?config_group=browser",
+              "method": "GET",
+              "body": null
+            },
+            {
+              "url": "https://sr-client-cfg.amplitude.com/config/FAKE_API_KEY_EVENTPROOF_0000000000?config_group=browser",
+              "method": "GET",
+              "body": null
+            },
+            {
+              "url": "https://api2.amplitude.com/2/httpapi",
+              "method": "POST",
+              "body": "{\"api_key\":\"FAKE_API_KEY_EVENTPROOF_0000000000\",\"events\":[{\"user_id\":\"fake-user-1\",\"device_id\":\"5b49a6e7-de6f-42cc-acdf-d381e982983a\",\"session_id\":1797242459591,\"time\":1797242461055,\"platform\":\"Web\",\"language\":\"en-US\",\"ip\":\"$remote\",\"insert_id\":\"537c9b54-3d7c-4ca1-a558-5e94be5a8c32\",\"event_type\":\"$identify\",\"user_properties\":{\"$set\":{\"plan\":\"pro\"}},\"event_id\":0,\"library\":\"amplitude-ts/2.55.0\",\"user_agent\":\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36\"},{\"user_id\":\"fake-user-1\",\"device_id\":\"5b49a6e7-de6f-42cc-acdf-d381e982983a\",\"session_id\":1797242459591,\"time\":1797242461056,\"platform\":\"Web\",\"language\":\"en-US\",\"ip\":\"$remote\",\"insert_id\":\"66ed7926-5f61-4671-8e3d-9d72e2571fb2\",\"event_type\":\"Purchase Completed\",\"event_properties\":{\"value\":24000,\"currency\":\"KRW\",\"item_count\":2,\"items\":[{\"id\":\"sku_9\",\"price\":12000}]},\"event_id\":1,\"library\":\"amplitude-ts/2.55.0\",\"user_agent\":\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36\"},{\"user_id\":\"fake-user-1\",\"device_id\":\"5b49a6e7-de6f-42cc-acdf-d381e982983a\",\"session_id\":1797242459591,\"time\":1797242461056,\"platform\":\"Web\",\"language\":\"en-US\",\"ip\":\"$remote\",\"insert_id\":\"5666b610-d661-4062-88db-06fe65fecf85\",\"event_type\":\"Cart Viewed\",\"event_properties\":{\"item_count\":1},\"event_id\":2,\"library\":\"amplitude-ts/2.55.0\",\"user_agent\":\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36\"}],\"options\":{},\"client_upload_time\":\"2026-12-14T10:01:01.058Z\"}"
+            }
+          ]
+        }
+      ]
+    },
+    "mixpanel": {
+      "sdk": "mixpanel-browser (npm, dist/mixpanel.umd.js)",
+      "version": "2.87.0",
+      "fakeId": "FAKE_TOKEN_EVENTPROOF_000000000000",
+      "scenarios": [
+        {
+          "id": "identify-purchase-cart-unbatched",
+          "note": "batch_requests:false. /track/ trailing slash + form data=<URL인코딩 JSON>. $identify는 /track, people.set은 /engage/(어댑터 비매칭 확인용 포함)",
+          "requests": [
+            {
+              "url": "https://api-js.mixpanel.com/engage/?ip=1&_=1797242467697",
+              "method": "POST",
+              "body": "data=%7B%22%24set_once%22%3A%7B%22%24initial_referrer%22%3A%22%24direct%22%2C%22%24initial_referring_domain%22%3A%22%24direct%22%7D%2C%22%24token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%2C%22%24distinct_id%22%3A%22fake-user-1%22%2C%22%24device_id%22%3A%2213d8761f-d380-4ba3-b21e-c24638ef3377%22%2C%22%24user_id%22%3A%22fake-user-1%22%7D"
+            },
+            {
+              "url": "https://api-js.mixpanel.com/track/?ip=1&_=1797242467700",
+              "method": "POST",
+              "body": "data=%7B%22event%22%3A%22%24identify%22%2C%22properties%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24current_url%22%3A%22http%3A%2F%2F127.0.0.1%3A43891%2Fmixpanel.html%22%2C%22%24browser_version%22%3A160%2C%22%24screen_height%22%3A720%2C%22%24screen_width%22%3A1280%2C%22mp_lib%22%3A%22web%22%2C%22%24lib_version%22%3A%222.87.0%22%2C%22%24insert_id%22%3A%222we614q2yviglblb%22%2C%22time%22%3A1797242467.7%2C%22distinct_id%22%3A%22fake-user-1%22%2C%22%24device_id%22%3A%2213d8761f-d380-4ba3-b21e-c24638ef3377%22%2C%22%24initial_referrer%22%3A%22%24direct%22%2C%22%24initial_referring_domain%22%3A%22%24direct%22%2C%22%24user_id%22%3A%22fake-user-1%22%2C%22%24anon_distinct_id%22%3A%22%24device%3A13d8761f-d380-4ba3-b21e-c24638ef3377%22%2C%22token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%7D%7D"
+            },
+            {
+              "url": "https://api-js.mixpanel.com/track/?ip=1&_=1797242467702",
+              "method": "POST",
+              "body": "data=%7B%22event%22%3A%22purchase%22%2C%22properties%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24current_url%22%3A%22http%3A%2F%2F127.0.0.1%3A43891%2Fmixpanel.html%22%2C%22%24browser_version%22%3A160%2C%22%24screen_height%22%3A720%2C%22%24screen_width%22%3A1280%2C%22mp_lib%22%3A%22web%22%2C%22%24lib_version%22%3A%222.87.0%22%2C%22%24insert_id%22%3A%22pf4utql0ddsshpi3%22%2C%22time%22%3A1797242467.702%2C%22distinct_id%22%3A%22fake-user-1%22%2C%22%24device_id%22%3A%2213d8761f-d380-4ba3-b21e-c24638ef3377%22%2C%22%24initial_referrer%22%3A%22%24direct%22%2C%22%24initial_referring_domain%22%3A%22%24direct%22%2C%22%24user_id%22%3A%22fake-user-1%22%2C%22value%22%3A24000%2C%22currency%22%3A%22KRW%22%2C%22item_count%22%3A2%2C%22items%22%3A%5B%7B%22id%22%3A%22sku_9%22%2C%22price%22%3A12000%7D%5D%2C%22token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%7D%7D"
+            },
+            {
+              "url": "https://api-js.mixpanel.com/track/?ip=1&_=1797242467703",
+              "method": "POST",
+              "body": "data=%7B%22event%22%3A%22cart_view%22%2C%22properties%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24current_url%22%3A%22http%3A%2F%2F127.0.0.1%3A43891%2Fmixpanel.html%22%2C%22%24browser_version%22%3A160%2C%22%24screen_height%22%3A720%2C%22%24screen_width%22%3A1280%2C%22mp_lib%22%3A%22web%22%2C%22%24lib_version%22%3A%222.87.0%22%2C%22%24insert_id%22%3A%22wkdikzey2e0co6g2%22%2C%22time%22%3A1797242467.703%2C%22distinct_id%22%3A%22fake-user-1%22%2C%22%24device_id%22%3A%2213d8761f-d380-4ba3-b21e-c24638ef3377%22%2C%22%24initial_referrer%22%3A%22%24direct%22%2C%22%24initial_referring_domain%22%3A%22%24direct%22%2C%22%24user_id%22%3A%22fake-user-1%22%2C%22item_count%22%3A1%2C%22token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%7D%7D"
+            },
+            {
+              "url": "https://api-js.mixpanel.com/engage/?ip=1&_=1797242467704",
+              "method": "POST",
+              "body": "data=%7B%22%24set%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24browser_version%22%3A160%2C%22plan%22%3A%22pro%22%7D%2C%22%24token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%2C%22%24distinct_id%22%3A%22fake-user-1%22%2C%22%24device_id%22%3A%2213d8761f-d380-4ba3-b21e-c24638ef3377%22%2C%22%24user_id%22%3A%22fake-user-1%22%7D"
+            }
+          ]
+        },
+        {
+          "id": "purchase-cart-batched",
+          "note": "기본 배치: purchase+cart_view가 data=[...] 배열 1건",
+          "requests": [
+            {
+              "url": "https://api-js.mixpanel.com/track/?verbose=1&ip=1&_=1797242477848",
+              "method": "POST",
+              "body": "data=%5B%7B%22event%22%3A%22purchase%22%2C%22properties%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24current_url%22%3A%22http%3A%2F%2F127.0.0.1%3A43891%2Fmixpanel-batch.html%22%2C%22%24browser_version%22%3A160%2C%22%24screen_height%22%3A720%2C%22%24screen_width%22%3A1280%2C%22mp_lib%22%3A%22web%22%2C%22%24lib_version%22%3A%222.87.0%22%2C%22%24insert_id%22%3A%22ql050e096ynxg37z%22%2C%22time%22%3A1797242474.36%2C%22distinct_id%22%3A%22%24device%3A87f94de7-4b6c-453c-86ea-a9c5b82f3f0f%22%2C%22%24device_id%22%3A%2287f94de7-4b6c-453c-86ea-a9c5b82f3f0f%22%2C%22%24initial_referrer%22%3A%22%24direct%22%2C%22%24initial_referring_domain%22%3A%22%24direct%22%2C%22value%22%3A24000%2C%22currency%22%3A%22KRW%22%2C%22token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%2C%22mp_sent_by_lib_version%22%3A%222.87.0%22%7D%7D%2C%7B%22event%22%3A%22cart_view%22%2C%22properties%22%3A%7B%22%24os%22%3A%22Linux%22%2C%22%24browser%22%3A%22Chrome%22%2C%22%24current_url%22%3A%22http%3A%2F%2F127.0.0.1%3A43891%2Fmixpanel-batch.html%22%2C%22%24browser_version%22%3A160%2C%22%24screen_height%22%3A720%2C%22%24screen_width%22%3A1280%2C%22mp_lib%22%3A%22web%22%2C%22%24lib_version%22%3A%222.87.0%22%2C%22%24insert_id%22%3A%22haysajo9s06v49h0%22%2C%22time%22%3A1797242474.361%2C%22distinct_id%22%3A%22%24device%3A87f94de7-4b6c-453c-86ea-a9c5b82f3f0f%22%2C%22%24device_id%22%3A%2287f94de7-4b6c-453c-86ea-a9c5b82f3f0f%22%2C%22%24initial_referrer%22%3A%22%24direct%22%2C%22%24initial_referring_domain%22%3A%22%24direct%22%2C%22item_count%22%3A1%2C%22token%22%3A%22FAKE_TOKEN_EVENTPROOF_000000000000%22%2C%22mp_sent_by_lib_version%22%3A%222.87.0%22%7D%7D%5D"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

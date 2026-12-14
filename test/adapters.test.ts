@@ -81,6 +81,16 @@ test('mixpanel: query data=base64', () => {
   assert.equal(e!.name, 'login');
 });
 
+test('mixpanel: 현행 SDK 기본형 /track/ + form data=JSON, $identify 제외', () => {
+  const body = `data=${encodeURIComponent(JSON.stringify({ event: '$identify', properties: { distinct_id: 'u1' } }))}`;
+  assert.deepEqual(mixpanelAdapter.decode(req('https://api-js.mixpanel.com/track/?ip=1', body)), []);
+  const [e] = mixpanelAdapter.decode(req('https://api-js.mixpanel.com/track/?ip=1',
+    `data=${encodeURIComponent(JSON.stringify({ event: 'purchase', properties: { value: 100, mp_lib: 'web' } }))}`));
+  assert.equal(e!.name, 'purchase');
+  assert.equal(e!.meta.transport, 'form-json');
+  assert.equal(e!.properties.mp_lib, undefined);
+});
+
 test('custom: match + JSONPath-lite 매핑 + const', () => {
   const a = makeCustomAdapter({
     match: 'https://api.mycompany.com/v1/events', format: 'json',

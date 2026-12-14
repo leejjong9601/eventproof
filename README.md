@@ -15,7 +15,7 @@ npm install
 npx playwright install chromium   # 또는 EVENTPROOF_CHROMIUM=/path/to/chrome
 npm run demo:serve                # 터미널 1: demo-shop (127.0.0.1:4173)
 npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 리포트
-npm test                          # 단위 + E2E 33개
+npm test                          # 단위 + 실 SDK 픽스처 + E2E 40개
 ```
 
 자기 프로젝트에 붙일 때는 `.eventproof.yaml` 하나를 쓰면 됩니다. 형식은 [examples/demo-shop.eventproof.yaml](examples/demo-shop.eventproof.yaml) 참고.
@@ -136,17 +136,18 @@ action.yml     composite GitHub Action (uses: paul9172-star/eventproof@v0)
 src/cli.ts     run / adapters
 demo-shop/     버그 5종을 쿼리 플래그(?bugs=1,2,3)로 켜고 끄는 정적 쇼핑몰
 examples/      demo-shop용 택소노미 YAML
-test/          어댑터 디코딩 · 판정 엔진 · demo-shop E2E
+test/          어댑터 디코딩 · 실 SDK 패킷 픽스처 · 판정 엔진 · demo-shop E2E
+tools/         실 SDK 패킷 픽스처 재캡처 스크립트 (가짜 ID, 벤더 전송 0건)
 ```
 
 캡처는 provider 요청을 가로채 204로 응답하므로 **실제 벤더로 데이터가 나가지 않습니다.** GA4 숫자 판정은 wire 규칙을 따릅니다: `epn.value`(숫자 선언)는 통과, `ep.value="24,000원"`(문자열 선언)은 E201, JSON 숫자 문자열은 lenient 정책에 따라 I910 info.
 
-어댑터 4종: GA4 `g/collect`(쿼리·배치 본문, `pr1..prN`→`items[]`), Amplitude `/2/httpapi`·`/batch`, Mixpanel `/track`(JSON / form `data=`base64 / query `data=`, URL-safe 포함), custom(URL 매칭 + JSONPath-lite 매핑). Segment·PostHog·Snowplow는 미지원입니다.
+어댑터 4종: GA4 `g/collect`(쿼리·배치 본문, `pr1..prN`→`items[]`), Amplitude `/2/httpapi`·`/batch`, Mixpanel `/track/`(form `data=`JSON이 현행 SDK 기본형, 구형 base64·JSON body·query `data=`도 지원), custom(URL 매칭 + JSONPath-lite 매핑). Segment·PostHog·Snowplow는 미지원입니다.
 
 ## 한계 (정직하게)
 
 - **실제 GitHub PR 실행 미검증**: Phase 3(Action·PR 코멘트·기준선)는 순수 함수 단위 테스트와 로컬 CLI 스모크(baseline 생성→재실행 exit 0, 토큰 없을 때 코멘트 스킵)로 검증했습니다. 실제 GitHub Actions 러너에서 PR을 열어 코멘트가 달리고 체크가 막히는 것까지는 아직 돌려보지 않았습니다. npm 배포도 준비만 됐고(`npm pack` 확인) 실제 publish는 하지 않았습니다.
-- **실 SDK 픽스처 미검증**: 어댑터 테스트 픽스처는 명세의 wire 형식 설명을 바탕으로 손으로 만든 것입니다. 실제 gtag.js/Amplitude/Mixpanel SDK가 보내는 패킷을 캡처한 골든 픽스처로 검증하지 않았으므로, SDK 버전에 따라 필드·형식이 다르면 디코딩이 깨질 수 있습니다. 그 경우 조용히 버리지 않고 `I900`으로 남기고 MISSING 판정에 "신뢰할 수 없음"을 표시합니다.
+- **실 SDK 패킷 검증 범위 (2026-12-14 캡처)**: 공식 SDK를 로컬로 서빙하고 가짜 측정 ID/토큰으로 발사한 패킷을 route 인터셉트로 차단(벤더 전송 0건)해 캡처한 픽스처([test/fixtures/sdk-packets.json](test/fixtures/sdk-packets.json))로 어댑터를 검증합니다. 검증된 범위: gtag.js(버전 미공개, 캡처일 기준 최신)의 purchase(쿼리)·cart_view/price_check(배치 본문)·page_view/sign_up, @amplitude/analytics-browser 2.55.0의 identify+이벤트 2건 기본 배치(`/2/httpapi`), mixpanel-browser 2.87.0의 identify/purchase/cart_view(비배치·배치, `/track/` form `data=`JSON). 이 과정에서 Mixpanel 현행 기본형이 기존 가정(base64)과 달라 어댑터를 수정했습니다. 다만 SDK 버전이 바뀌거나 캡처하지 않은 기능(예: Amplitude revenue 객체, GA4 user_properties, Mixpanel 구형 클라이언트)에서는 형식이 다를 수 있고, 그 경우 조용히 버리지 않고 `I900`으로 남기고 MISSING 판정에 "신뢰할 수 없음"을 표시합니다. 재캡처는 [tools/capture-sdk-fixtures.mjs](tools/capture-sdk-fixtures.mjs) 참고.
 - **시나리오 커버리지가 곧 검사 커버리지**: 지나가지 않은 경로는 검사하지 않습니다.
 - **GA4 커스텀 디멘션 미등록은 감지 불가**: 패킷이 완벽해도 등록 안 된 파라미터는 리포트에 안 나옵니다. 브라우저 밖 문제입니다.
 - **언로드 비콘**: M2 후킹으로 복사본을 잡지만, Chromium의 pagehide `sendBeacon` route bypass를 실측으로 재현·검증하지는 않았습니다. M3 스텁 서버 모드는 미구현입니다(로컬 `/g/collect` 매칭으로 데모는 동작).

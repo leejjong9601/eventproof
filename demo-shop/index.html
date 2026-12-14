@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>demo-shop</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px}
+button{background:#3182f6;color:#fff;border:0;border-radius:8px;padding:12px 20px;font-size:16px;cursor:pointer}
+.cookie-banner{position:fixed;left:0;right:0;bottom:0;height:45vh;background:rgba(25,31,40,.96);color:#fff;padding:24px;z-index:50}
+</style></head><body>
+<div id="app"></div>
+<script>
+// GA4 wire 형식을 흉내 내는 track(): ep.=문자열 파라미터, epn.=숫자 파라미터
+function track(name, params) {
+  const q = new URLSearchParams({ v: '2', tid: 'G-DEMO12345', cid: '123.456', en: name });
+  const body = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (k === 'items') v.forEach((it, i) => body.set('pr' + (i + 1), `id${it.id}~nm${it.name}~pr${it.price}~qt${it.quantity}`));
+    else if (typeof v === 'number') body.set('epn.' + k, String(v));
+    else body.set('ep.' + k, String(v));
+  }
+  fetch('/g/collect?' + q.toString(), { method: 'POST', body: body.toString(), keepalive: true }).catch(() => {});
+}
+const bugs = new Set((new URLSearchParams(location.search).get('bugs') || '').split(',').filter(Boolean));
+const app = document.getElementById('app');
+const path = location.pathname;
+
+if (path === '/cart') {
+  app.innerHTML = '<h1>장바구니</h1><div data-testid="cart-list">운동화 24,000원</div>';
+  track('cart_view', { items: [{ id: 'sku_9', name: 'Shoes', price: 24000, quantity: 1 }] });
+  if (bugs.has('3')) track('cart_view', { items: [{ id: 'sku_9', name: 'Shoes', price: 24000, quantity: 1 }] }); // B3 중복 발사
+} else if (path === '/checkout') {
+  app.innerHTML = `<h1>결제</h1><p>합계 24,000원</p>
+    <button data-testid="pay-button">결제하기</button><p data-testid="done" hidden>결제가 완료되었습니다</p>`;
+  if (bugs.has('1')) { // B1 쿠키 배너가 결제 버튼을 덮음
+    const banner = document.createElement('div');
+    banner.className = 'cookie-banner';
+    banner.textContent = '쿠키 사용에 동의하시겠습니까? (이 배너가 결제 버튼을 가립니다)';
+    document.body.appendChild(banner);
+    // 버튼을 배너 아래 영역에 고정해 실제로 가려지게 한다
+    const btn = document.querySelector('[data-testid=pay-button]');
+    btn.style.position = 'fixed'; btn.style.bottom = '24px'; btn.style.left = '24px'; btn.style.zIndex = '1';
+  }
+  document.querySelector('[data-testid=pay-button]').addEventListener('click', () => {
+    const total = 24000;
+    const params = {
+      transaction_id: 'T-8841',
+      value: bugs.has('2') ? '24,000원' : total,              // B2 금액을 문자열로 전송
+      items: [{ id: 'sku_9', name: 'Shoes', price: 24000, quantity: 1 }],
+    };
+    if (!bugs.has('4')) params.currency = 'KRW';              // B4 currency 누락
+    track('purchase', params);
+    if (bugs.has('5')) track('purchase_done', { value: total }); // B5 옛 이벤트 잔존
+    document.querySelector('[data-testid=done]').hidden = false;
+  });
+} else {
+  app.innerHTML = '<h1>demo-shop</h1><p>상품 목록</p><a href="/cart">장바구니</a> · <a href="/checkout">결제</a>';
+  track('product_list_view', { item_count: 3 });
+}
+</script></body></html>

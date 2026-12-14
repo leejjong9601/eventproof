@@ -1,0 +1,6 @@
+node_modules/
+dist/
+dist-test/
+eventproof-artifacts/
+eventproof-report.html
+eventproof-result.json

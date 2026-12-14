@@ -1,0 +1,179 @@
+export type ProviderId = 'ga4' | 'amplitude' | 'mixpanel' | 'custom';
+export type Severity = 'error' | 'warning' | 'info';
+
+export type FindingCode =
+  | 'E010' // CLICK_BLOCKED — 다른 요소에 가려 클릭 불가 (실행/UI 차단, 데이터 결함 아님)
+  | 'E100' | 'E200' | 'E201' | 'E202' | 'E203' | 'E204' | 'E205'
+  | 'E300' | 'E301' | 'E500'
+  | 'W400' | 'W401' | 'W402' | 'W403'
+  | 'I900' | 'I910';
+
+export interface CapturedRequest {
+  id: string;
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: Buffer | null;
+  ts: number;
+  source: 'route' | 'hook' | 'stub';
+  scenarioId: string;
+  stepIndex: number;
+}
+
+export interface DecodedEvent {
+  name: string;
+  properties: Record<string, unknown>;
+  meta: Record<string, unknown>;
+  fidelity: 'wire' | 'transport';
+  /** GA4 ep.* 로 나간(문자열 선언) 파라미터 이름. epn.*(숫자 선언)과 구분한다(명세 §4.7.3). */
+  stringParams?: string[];
+}
+
+export interface Adapter {
+  readonly id: ProviderId;
+  matches(req: CapturedRequest): boolean;
+  decode(req: CapturedRequest): DecodedEvent[];
+  decodeError?(req: CapturedRequest): string | null;
+}
+
+export interface NormalizedEvent extends DecodedEvent {
+  provider: ProviderId;
+  requestId: string;
+  eventIndex: number;
+  ts: number;
+  scenarioId: string;
+  stepIndex: number;
+  rawUrl: string;
+  rawPreview: string;
+}
+
+export interface Rule {
+  type?: 'string' | 'number' | 'boolean' | 'array' | 'object';
+  non_empty?: boolean;
+  enum?: (string | number)[];
+  regex?: string;
+  min?: number;
+  max?: number;
+  min_items?: number;
+  max_items?: number;
+}
+
+export interface EventSpec {
+  severity?: Severity;
+  max_fires?: number;
+  min_fires?: number;
+  deprecated?: boolean;
+  required?: Record<string, Rule>;
+  optional?: Record<string, Rule>;
+}
+
+export interface Step {
+  action: 'click' | 'fill' | 'press' | 'select' | 'hover' | 'wait_for' | 'wait_ms' | 'goto' | 'assert_text';
+  selector?: string;
+  value?: string;
+  key?: string;
+  text?: string;
+  path?: string;
+  ms?: number;
+  timeout_ms?: number;
+  optional?: boolean;
+}
+
+export interface ExpectEvent { name: string; within_ms: number }
+
+export interface Scenario {
+  id: string;
+  path: string;
+  steps: Step[];
+  expect_events: ExpectEvent[];
+  forbid_events: string[];
+  skip?: boolean;
+  tags?: string[];
+}
+
+export interface CustomConfig {
+  match: string;
+  method?: string;
+  format?: 'json' | 'ndjson' | 'form' | 'query';
+  decode?: 'none' | 'base64' | 'base64gzip' | 'gzip';
+  event_name: string;
+  properties?: string;
+  property_map?: Record<string, string>;
+  const?: Record<string, unknown>;
+}
+
+export interface Spec {
+  version: 1;
+  base_url: string;
+  provider: ProviderId;
+  viewport: { width: number; height: number };
+  locale: string;
+  timezone: string;
+  measurement_ids?: string[];
+  endpoint_override?: string | null;
+  capture: { mode: 'intercept' | 'hook' | 'stub'; flush_timeout_ms: number; ignore: string[]; dedupe_identical: boolean; max_events: number };
+  policy: { fail_on: 'error' | 'warning' | 'never'; undocumented: 'off' | 'warn' | 'error'; coverage: { min: number }; numeric_lenient: boolean; retry_infra: number };
+  property_aliases: Record<string, string[]>;
+  custom?: CustomConfig;
+  scenarios: Scenario[];
+  events: Record<string, EventSpec>;
+}
+
+export interface BlockedStep {
+  stepIndex: number;
+  selector: string;
+  covering: string;        // 가린 요소 설명 (예: div.cookie-banner)
+  coveragePct: number;     // 대상 요소 중 가려진 비율(추정)
+  screenshotPath?: string;
+  screenshotDataUrl?: string;
+}
+
+export interface StepResult {
+  index: number;
+  action: string;
+  selector?: string;
+  status: 'ok' | 'blocked' | 'infra_error' | 'skipped';
+  detail?: string;
+  startedAt: number;
+  endedAt: number;
+}
+
+export interface ScenarioRun {
+  id: string;
+  spec: Scenario;
+  startedAt: number;
+  endedAt: number;
+  steps: StepResult[];
+  blocked: BlockedStep[];
+  infraError?: string;
+  screenshotPath?: string;
+}
+
+export interface Finding {
+  id: string;
+  code: FindingCode;
+  severity: Severity;
+  category: 'DATA' | 'INFRA' | 'CONFIG';
+  scenarioId: string | null;
+  event: string | null;
+  message: string;
+  expected?: unknown;
+  actual?: unknown;
+  hint?: string;
+  evidence?: {
+    requestId?: string;
+    url?: string;
+    bodyPreview?: string;
+    screenshotPath?: string;
+    screenshotDataUrl?: string;
+    covering?: string;
+    selector?: string;
+  };
+}
+
+export interface Coverage { covered: number; total: number; ratio: number; missing: string[]; coveredNames: string[] }
+
+export interface DecodeError { requestId: string; url: string; reason: string; scenarioId: string }
+
+export class ConfigError extends Error {}
+export class InfraError extends Error {}

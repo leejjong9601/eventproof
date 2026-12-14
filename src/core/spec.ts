@@ -1,0 +1,72 @@
+import * as fs from 'node:fs';
+import { parse as parseYaml } from 'yaml';
+import { ConfigError, Scenario, Spec, Step } from './types';
+
+const PROVIDERS = ['ga4', 'amplitude', 'mixpanel', 'custom'];
+const ACTIONS = ['click', 'fill', 'press', 'select', 'hover', 'wait_for', 'wait_ms', 'goto', 'assert_text'];
+
+export function parseSpec(text: string): Spec {
+  let raw: any;
+  try { raw = parseYaml(text); } catch (e: any) { throw new ConfigError(`YAML 파싱 실패: ${e.message}`); }
+  if (!raw || typeof raw !== 'object') throw new ConfigError('설정 파일이 비어 있습니다');
+  if (raw.version !== 1) throw new ConfigError(`version은 1이어야 합니다 (실제: ${raw.version})`);
+  if (!raw.base_url) throw new ConfigError('base_url이 필요합니다');
+  if (!PROVIDERS.includes(raw.provider)) throw new ConfigError(`provider는 ${PROVIDERS.join('|')} 중 하나여야 합니다 (실제: ${raw.provider})`);
+  if (!raw.events || typeof raw.events !== 'object') throw new ConfigError('events(택소노미)가 필요합니다');
+  if (!Array.isArray(raw.scenarios) || raw.scenarios.length === 0) throw new ConfigError('scenarios가 1개 이상 필요합니다');
+  if (raw.provider === 'custom' && !raw.custom?.match) throw new ConfigError('provider: custom에는 custom.match가 필요합니다');
+
+  const scenarios: Scenario[] = raw.scenarios.map((s: any, i: number) => {
+    if (!s.id) throw new ConfigError(`scenarios[${i}].id가 필요합니다`);
+    const steps: Step[] = (s.steps ?? []).map((st: any, j: number) => {
+      if (!ACTIONS.includes(st.action)) throw new ConfigError(`scenarios[${i}].steps[${j}].action '${st.action}'은 지원하지 않습니다 (${ACTIONS.join('|')})`);
+      return st as Step;
+    });
+    const expect = (s.expect_events ?? []).map((e: any) =>
+      typeof e === 'string' ? { name: e, within_ms: 2000 } : { name: e.name, within_ms: e.within_ms ?? 2000 });
+    for (const e of expect) {
+      if (!(e.name in raw.events)) throw new ConfigError(`시나리오 '${s.id}'의 expect_events '${e.name}'이 택소노미(events)에 없습니다. 오타를 확인하세요`);
+    }
+    return {
+      id: s.id, path: s.path ?? '/', steps, expect_events: expect,
+      forbid_events: s.forbid_events ?? [], skip: s.skip ?? false, tags: s.tags ?? [],
+    };
+  });
+  const ids = scenarios.map((s) => s.id);
+  if (new Set(ids).size !== ids.length) throw new ConfigError('시나리오 id가 중복됐습니다');
+
+  const vp = raw.viewport ?? {};
+  return {
+    version: 1,
+    base_url: String(raw.base_url).replace(/\/$/, ''),
+    provider: raw.provider,
+    viewport: { width: vp.width ?? 1280, height: vp.height ?? 800 },
+    locale: raw.locale ?? 'ko-KR',
+    timezone: raw.timezone ?? 'Asia/Seoul',
+    measurement_ids: raw.measurement_ids,
+    endpoint_override: raw.endpoint_override ?? null,
+    capture: {
+      mode: raw.capture?.mode ?? 'intercept',
+      flush_timeout_ms: raw.capture?.flush_timeout_ms ?? 3000,
+      ignore: raw.capture?.ignore ?? ['**/googletagmanager.com/**'],
+      dedupe_identical: raw.capture?.dedupe_identical ?? false,
+      max_events: raw.capture?.max_events ?? 500,
+    },
+    policy: {
+      fail_on: raw.policy?.fail_on ?? 'error',
+      undocumented: raw.policy?.undocumented ?? 'warn',
+      coverage: { min: raw.policy?.coverage?.min ?? 0 },
+      numeric_lenient: raw.policy?.numeric_lenient ?? true,
+      retry_infra: raw.policy?.retry_infra ?? 1,
+    },
+    property_aliases: raw.property_aliases ?? {},
+    custom: raw.custom,
+    scenarios,
+    events: raw.events,
+  };
+}
+
+export function loadSpec(file: string): Spec {
+  if (!fs.existsSync(file)) throw new ConfigError(`설정 파일을 찾을 수 없습니다: ${file}`);
+  return parseSpec(fs.readFileSync(file, 'utf8'));
+}

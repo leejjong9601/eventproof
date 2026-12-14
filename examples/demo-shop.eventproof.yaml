@@ -1,0 +1,62 @@
+# EventProof 자가 검증용 택소노미 — demo-shop 버그 5종 검출
+# 실행: npm run demo:serve (다른 터미널) 후 npm run demo
+version: 1
+base_url: "http://127.0.0.1:4173"
+provider: ga4
+measurement_ids: ["G-DEMO12345"]
+
+policy:
+  fail_on: error
+  undocumented: warn
+
+scenarios:
+  # B1: 쿠키 배너가 결제 버튼을 가림 → E010 CLICK_BLOCKED (E100 아님)
+  - id: checkout-blocked
+    path: "/checkout?bugs=1"
+    steps:
+      - { action: click, selector: "[data-testid=pay-button]" }
+    expect_events: [purchase]
+
+  # B2 금액 문자열(E201) + B4 currency 누락(E200) + B5 옛 이벤트(W400)
+  - id: checkout-success
+    path: "/checkout?bugs=2,4,5"
+    steps:
+      - { action: click, selector: "[data-testid=pay-button]" }
+      - { action: wait_for, selector: "[data-testid=done]" }
+    expect_events:
+      - { name: purchase, within_ms: 3000 }
+
+  # B3: cart_view 2회 발사 → E300
+  - id: cart-open
+    path: "/cart?bugs=3"
+    steps:
+      - { action: wait_for, selector: "[data-testid=cart-list]" }
+    expect_events: [cart_view]
+
+events:
+  purchase:
+    severity: error
+    max_fires: 1
+    min_fires: 1
+    required:
+      transaction_id: { type: string, non_empty: true }
+      value:          { type: number, min: 0 }
+      currency:       { type: string, enum: [KRW, USD] }
+      items:          { type: array, min_items: 1 }
+  cart_view:
+    severity: warning
+    max_fires: 1
+    min_fires: 1
+    required:
+      items: { type: array, min_items: 0 }
+  product_list_view:
+    severity: warning
+    max_fires: 1
+    min_fires: 0
+    optional:
+      item_count: { type: number }
+  refund_requested:
+    severity: warning
+    min_fires: 0
+    required:
+      transaction_id: { type: string, non_empty: true }

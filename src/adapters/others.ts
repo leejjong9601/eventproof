@@ -1,0 +1,142 @@
+import { Adapter, CapturedRequest, CustomConfig, DecodedEvent } from '../core/types';
+import { bodyText, jsonPathLite, tryDecodeBase64 } from './decode';
+
+function hostPath(req: CapturedRequest): { host: string; path: string } {
+  try { const u = new URL(req.url); return { host: u.hostname, path: u.pathname }; }
+  catch { return { host: '', path: '' }; }
+}
+const isLocal = (h: string) => h === '127.0.0.1' || h === 'localhost';
+
+/* ---------------- Amplitude ---------------- */
+const AMP_HOSTS = ['api2.amplitude.com', 'api.eu.amplitude.com'];
+export const amplitudeAdapter: Adapter = {
+  id: 'amplitude',
+  matches(req) {
+    const { host, path } = hostPath(req);
+    return (AMP_HOSTS.includes(host) || isLocal(host)) && (path.endsWith('/2/httpapi') || path.endsWith('/batch'));
+  },
+  decode(req) {
+    const parsed = parseJson(req);
+    if (!parsed) return [];
+    const events = Array.isArray(parsed.events) ? parsed.events : [];
+    const out: DecodedEvent[] = [];
+    for (const e of events) {
+      if (!e?.event_type || String(e.event_type).startsWith('$')) continue; // $identify 등 무시
+      const properties: Record<string, unknown> = { ...(e.event_properties ?? {}) };
+      for (const k of ['price', 'quantity', 'revenue', 'currency']) if (e[k] !== undefined) properties[k] = e[k];
+      out.push({
+        name: e.event_type, properties, fidelity: 'wire',
+        meta: { insert_id: e.insert_id, user_id: e.user_id, device_id: e.device_id, time: e.time, session_id: e.session_id, user_properties: e.user_properties },
+      });
+    }
+    return out;
+  },
+  decodeError(req) { return parseJson(req) ? null : 'Amplitude 본문 JSON 파싱 실패'; },
+};
+
+/* ---------------- Mixpanel ---------------- */
+const MP_HOSTS = ['api.mixpanel.com', 'api-eu.mixpanel.com', 'api-in.mixpanel.com', 'api-js.mixpanel.com'];
+export const mixpanelAdapter: Adapter = {
+  id: 'mixpanel',
+  matches(req) {
+    const { host, path } = hostPath(req);
+    return (MP_HOSTS.includes(host) || isLocal(host)) && path.endsWith('/track');
+  },
+  decode(req) {
+    const payload = mixpanelPayload(req);
+    if (!payload) return [];
+    const arr = Array.isArray(payload.data) ? payload.data : [payload.data];
+    const out: DecodedEvent[] = [];
+    for (const e of arr) {
+      if (!e?.event) continue;
+      const properties: Record<string, unknown> = {};
+      const meta: Record<string, unknown> = { transport: payload.transport };
+      for (const [k, v] of Object.entries(e.properties ?? {})) {
+        if (k.startsWith('$') || k === 'token' || k === 'distinct_id' || k === 'time') meta[k] = v;
+        else properties[k] = v;
+      }
+      out.push({ name: e.event, properties, meta, fidelity: 'wire' });
+    }
+    return out;
+  },
+  decodeError(req) { return mixpanelPayload(req) ? null : 'Mixpanel 페이로드 디코딩 실패(json/form data=base64/query data= 모두 실패)'; },
+};
+
+function mixpanelPayload(req: CapturedRequest): { data: any; transport: string } | null {
+  const text = bodyText(req.body, req.headers).trim();
+  // ① JSON body
+  if (text.startsWith('[') || text.startsWith('{')) {
+    try { return { data: JSON.parse(text), transport: 'json' }; } catch { /* fallthrough */ }
+  }
+  // ② form-encoded data=base64
+  if (text.includes('data=')) {
+    const data = new URLSearchParams(text).get('data');
+    const decoded = data ? tryDecodeBase64(data) : null;
+    if (decoded) { try { return { data: JSON.parse(decoded), transport: 'form-base64' }; } catch { /* */ } }
+  }
+  // ③ query data=base64
+  try {
+    const data = new URL(req.url).searchParams.get('data');
+    const decoded = data ? tryDecodeBase64(data) : null;
+    if (decoded) return { data: JSON.parse(decoded), transport: 'query-base64' };
+  } catch { /* */ }
+  return null;
+}
+
+/* ---------------- Custom ---------------- */
+export function makeCustomAdapter(cfg: CustomConfig): Adapter {
+  const isRegex = cfg.match.startsWith('^');
+  const re = isRegex ? new RegExp(cfg.match) : null;
+  return {
+    id: 'custom',
+    matches(req) {
+      if (cfg.method && req.method.toUpperCase() !== cfg.method.toUpperCase()) return false;
+      return re ? re.test(req.url) : req.url.startsWith(cfg.match);
+    },
+    decode(req) {
+      const docs = customDocs(req, cfg);
+      if (!docs) return [];
+      const out: DecodedEvent[] = [];
+      for (const doc of docs) {
+        const name = jsonPathLite(doc, cfg.event_name);
+        if (typeof name !== 'string' || !name) continue;
+        const propsRaw = cfg.properties ? jsonPathLite(doc, cfg.properties) : {};
+        const properties: Record<string, unknown> = { ...(propsRaw as object), ...(cfg.const ?? {}) };
+        for (const [from, to] of Object.entries(cfg.property_map ?? {})) {
+          const v = jsonPathLite(doc, from.startsWith('$') ? from : `$.${from}`);
+          if (v !== undefined) properties[to] = v;
+        }
+        out.push({ name, properties, meta: {}, fidelity: 'wire' });
+      }
+      return out;
+    },
+    decodeError(req) { return customDocs(req, cfg) ? null : 'custom 페이로드 디코딩 실패'; },
+  };
+}
+
+function customDocs(req: CapturedRequest, cfg: CustomConfig): any[] | null {
+  let text = bodyText(req.body, req.headers).trim();
+  if (cfg.format === 'query') {
+    try { text = JSON.stringify(Object.fromEntries(new URL(req.url).searchParams)); } catch { return null; }
+  }
+  if (cfg.format === 'form') {
+    const params = new URLSearchParams(text);
+    const data = params.get('data');
+    const decoded = data ? tryDecodeBase64(data) : null;
+    text = decoded ?? JSON.stringify(Object.fromEntries(params));
+  }
+  if (cfg.decode === 'base64' || cfg.decode === 'base64gzip') {
+    const decoded = tryDecodeBase64(text);
+    if (!decoded) return null;
+    text = decoded;
+  }
+  try {
+    if (cfg.format === 'ndjson') return text.split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+    const parsed = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed : [parsed];
+  } catch { return null; }
+}
+
+function parseJson(req: CapturedRequest): any | null {
+  try { return JSON.parse(bodyText(req.body, req.headers)); } catch { return null; }
+}

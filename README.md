@@ -1,0 +1,113 @@
+# EventProof
+
+> 기획자의 이벤트 택소노미(YAML)와, 헤드리스 브라우저가 실제로 버튼을 눌렀을 때 날아간 HTTP 패킷을 대조해서 — "안 날아갔음 / 값이 틀림 / 두 번 날아갔음"을 근거와 함께 돌려주는 계측 QA CLI.
+
+코드를 읽지 않고 **패킷을 읽습니다.** `track('purchase')`가 코드에 예쁘게 있는지가 아니라, `g/collect?...&en=purchase&ep.value=24%2C000%EC%9B%90`이 실제로 나갔는지를 봅니다. AI 코드 리뷰·정적 분석이 원리적으로 못 보는 층(런타임 DOM, 비동기 값, 중복 발사, SDK 직렬화 결과)을 결정론 규칙으로 판정합니다. LLM은 판정에 쓰이지 않습니다.
+
+**경계**: 택소노미에 정의되고 시나리오가 실제로 지나간 경로에서만 보장합니다. 정의되지 않은 화면은 0%이고, 그래서 커버리지와 미도달 이벤트 목록을 리포트에 항상 찍습니다.
+
+Screenpin(개발 후 화면 QA)·Marginproof(출시 후 원가)와 짝을 이루는 3부작의 마지막 조각으로, 배포 전(PR 단계) 데이터 계측을 맡습니다. "화면이 안 깨졌는지 → 데이터가 제대로 쌓이는지 → 그게 돈을 남기는지."
+
+## 빠른 시작 (demo-shop 자가 검증)
+
+```bash
+npm install
+npx playwright install chromium   # 또는 EVENTPROOF_CHROMIUM=/path/to/chrome
+npm run demo:serve                # 터미널 1: demo-shop (127.0.0.1:4173)
+npm run demo                      # 터미널 2: 버그 5종 검출 + HTML/JSON 리포트
+npm test                          # 단위 + E2E 24개
+```
+
+자기 프로젝트에 붙일 때는 `.eventproof.yaml` 하나를 쓰면 됩니다. 형식은 [examples/demo-shop.eventproof.yaml](examples/demo-shop.eventproof.yaml) 참고.
+
+```bash
+node dist/cli.js run --config .eventproof.yaml --reporter cli,html,json
+node dist/cli.js adapters         # 지원 어댑터 목록
+```
+
+## 검출 결과 예시 (실측)
+
+demo-shop에 의도적으로 심은 버그 5종을 각각 다른 코드로 잡습니다.
+
+```
+◆ EventProof  ga4 · http://127.0.0.1:4173 · 6.0s
+
+시나리오
+  ❌ checkout-blocked  (3.8s)  결함 1 (E010)
+  ❌ checkout-success  (1.1s)  결함 3 (E201, E200, W400)
+  ❌ cart-open         (0.8s)  결함 1 (E300)
+
+결함 5건 (info 0건)
+  ❌ E010    ·  checkout-blocked  [실행/UI 차단 — 데이터 결함 아님]
+     사실: 다른 요소에 가려 클릭 불가: '[data-testid=pay-button]'의 약 100%를
+           div.cookie-banner이(가) 덮고 있어 클릭이 닿지 않았습니다
+     스크린샷: eventproof-artifacts/checkout-blocked-step0-blocked.png
+     다음: 트래킹 코드 누락이 아닙니다. 가리는 요소의 position/z-index/높이를 먼저 확인하세요.
+  ❌ E201  purchase  ·  checkout-success
+     사실: 'value' 타입 불일치: 기대 number ≠ 실제 string("24,000원") — ep.value(문자열 파라미터)로 나갔습니다
+     다음: 숫자를 문자열로 넘겼습니다. SDK 호출부에서 Number() 변환 또는 금액 포맷터 제거를 확인하세요.
+  ❌ E200  purchase  ·  checkout-success
+     사실: 필수 파라미터 'currency'이(가) 패킷에 없습니다
+  ⚠️ E300  cart_view  ·  cart-open
+     사실: 'cart_view'이(가) 2회 발사됐습니다 (허용 1회)
+  ⚠️ W400  purchase_done  ·  checkout-success
+     사실: 택소노미에 없는 이벤트 'purchase_done'이(가) 1회 발사됐습니다
+
+커버리지  2/4 (50.0%)   미도달: product_list_view, refund_requested
+exit 1
+```
+
+버그를 끄면(`?bugs=` 없이) 결함 0건, exit 0이 되는 회귀 테스트가 함께 있습니다.
+
+## 판정 코드
+
+| 코드 | 이름 | 의미 |
+|---|---|---|
+| `E010` | CLICK_BLOCKED | **다른 요소에 가려 클릭 불가** (실행/UI 차단). 가린 요소·가려진 비율·스크린샷 첨부 |
+| `E100` | MISSING | 기대 이벤트 미발사 |
+| `E200`–`E205` | SCHEMA | 필수 키 누락 / 타입 / 빈 값 / enum / regex / 범위 |
+| `E300` / `E301` | DOUBLE / UNDER | 발사 횟수 초과·미달 |
+| `E500` | PROVIDER_MISMATCH | 측정 ID 불일치 (스테이징 ID 유출) |
+| `W400`–`W403` | 경고 | 미등록 / deprecated / 금지 이벤트 / 커버리지 하한 |
+| `I900` / `I910` | 정보 | 디코딩 실패(판정 신뢰 불가 표시) / 숫자 문자열 전송 |
+
+exit code: `0` 통과 · `1` 데이터 결함 · `2` 설정 오류 · `3` 인프라/UI 차단(E010 포함). 앱이 죽은 날 exit 1이 나가지 않도록 분리했습니다.
+
+### 명세 대비 변경 사항 (2026-12-14 확정)
+
+원 명세(상세 기획·개발서 v1.0)는 B1(버튼 가려짐)을 `E100 MISSING` + 스크린샷으로 처리했습니다. 구현에서는 이를 **`E010 CLICK_BLOCKED` 별도 실행/UI 차단 오류로 분리**했습니다. 쿠키 배너에 가려 버튼이 안 눌렸는데 "purchase 이벤트 누락"이라고 뜨면 개발자가 트래킹 코드만 뒤지며 헛고생하기 때문입니다. E010이 발생한 시나리오에서는 같은 원인의 E100을 중복 보고하지 않고, 리포트에 "다른 요소에 가려 클릭 불가 + 가린 요소 + 스크린샷"을 찍으며, 데이터 결함이 없을 때 exit code는 1이 아닌 3입니다.
+
+MVP 범위도 명세 Phase 1+2로 한정했습니다: core 판정 엔진 + 어댑터 4종 + 헤드리스 캡처 + demo-shop 5종 검출 + HTML 리포트 + CLI 표. `record`/`doctor`/`explain` 명령, 모드 B(Playwright fixture), GitHub Action/PR 코멘트는 제외했습니다.
+
+## 구조
+
+엔진에 회사별 지식이 없습니다. Core(판정) / Taxonomy(YAML) / Adapter(SDK별 디코더) 3층 분리라, 새 회사는 YAML만 쓰고 `provider` 한 줄만 고르면 됩니다.
+
+```
+src/core/      types · spec(YAML→Spec) · judge(판정 엔진, 순수 함수)
+src/adapters/  ga4 · amplitude · mixpanel · custom (+공통 decode 유틸)
+src/runner/    Playwright 캡처: M1 route 인터셉트 + M2 sendBeacon/fetch 후킹, 클릭 가려짐 검사
+src/report/    CLI 표 · 단일 HTML(외부 요청 0, 스크린샷 내장) · JSON
+src/cli.ts     run / adapters
+demo-shop/     버그 5종을 쿼리 플래그(?bugs=1,2,3)로 켜고 끄는 정적 쇼핑몰
+examples/      demo-shop용 택소노미 YAML
+test/          어댑터 디코딩 · 판정 엔진 · demo-shop E2E
+```
+
+캡처는 provider 요청을 가로채 204로 응답하므로 **실제 벤더로 데이터가 나가지 않습니다.** GA4 숫자 판정은 wire 규칙을 따릅니다: `epn.value`(숫자 선언)는 통과, `ep.value="24,000원"`(문자열 선언)은 E201, JSON 숫자 문자열은 lenient 정책에 따라 I910 info.
+
+어댑터 4종: GA4 `g/collect`(쿼리·배치 본문, `pr1..prN`→`items[]`), Amplitude `/2/httpapi`·`/batch`, Mixpanel `/track`(JSON / form `data=`base64 / query `data=`, URL-safe 포함), custom(URL 매칭 + JSONPath-lite 매핑). Segment·PostHog·Snowplow는 미지원입니다.
+
+## 한계 (정직하게)
+
+- **실 SDK 픽스처 미검증**: 어댑터 테스트 픽스처는 명세의 wire 형식 설명을 바탕으로 손으로 만든 것입니다. 실제 gtag.js/Amplitude/Mixpanel SDK가 보내는 패킷을 캡처한 골든 픽스처로 검증하지 않았으므로, SDK 버전에 따라 필드·형식이 다르면 디코딩이 깨질 수 있습니다. 그 경우 조용히 버리지 않고 `I900`으로 남기고 MISSING 판정에 "신뢰할 수 없음"을 표시합니다.
+- **시나리오 커버리지가 곧 검사 커버리지**: 지나가지 않은 경로는 검사하지 않습니다.
+- **GA4 커스텀 디멘션 미등록은 감지 불가**: 패킷이 완벽해도 등록 안 된 파라미터는 리포트에 안 나옵니다. 브라우저 밖 문제입니다.
+- **언로드 비콘**: M2 후킹으로 복사본을 잡지만, Chromium의 pagehide `sendBeacon` route bypass를 실측으로 재현·검증하지는 않았습니다. M3 스텁 서버 모드는 미구현입니다(로컬 `/g/collect` 매칭으로 데모는 동작).
+- 마케팅 픽셀·동의 배너(CMP), 모바일 앱, 서버사이드 이벤트(Measurement Protocol)는 범위 밖입니다.
+- 로그인(`storage_state`), PII 마스킹은 패킷 미리보기의 기본 키 마스킹만 구현했습니다.
+- demo-shop은 GA4 wire 형식을 흉내 낸 정적 페이지입니다. 실제 SDK 연동 데모가 아닙니다.
+
+## 라이선스
+
+MIT
